@@ -1,20 +1,114 @@
 [package]
 name = "system-fonts"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
+rust-version = "1.85"
 license = "MIT OR Apache-2.0"
-description = "System font discovery and locale-based font preset selection."
+description = "Cross-platform system font fallback and face loading with optional text shaping and rasterization."
 readme = "README.md"
 repository = "https://github.com/yijehyung/system-fonts"
-homepage = "https://github.com/yijehyung/system-fonts"
 documentation = "https://docs.rs/system-fonts"
-keywords = ["font", "locale", "fallback"]
-categories = ["localization"]
-rust-version = "1.85.1"
+keywords = ["font", "fallback", "locale", "shaping", "system-fonts"]
+categories = ["internationalization", "gui", "os", "text-processing"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE-*"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["resolver"]
+resolver = [
+    "dep:sys-locale",
+    "dep:windows",
+    "dep:windows-core",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-text",
+    "dep:yeslogic-fontconfig-sys",
+    "dep:libc",
+]
+shaping = ["resolver", "dep:harfrust"]
+raster = [
+    "shaping",
+    "dep:swash",
+    "dep:unicode-bidi",
+    "dep:objc2",
+    "dep:objc2-core-graphics",
+    "dep:objc2-app-kit",
+    "dep:objc2-ui-kit",
+    "objc2-core-foundation?/CFAttributedString",
+    "objc2-core-foundation?/CFDictionary",
+    "objc2-core-foundation?/CFNumber",
+    "objc2-core-foundation?/alloc",
+    "objc2-core-text?/CTLine",
+    "objc2-core-text?/CTParagraphStyle",
+    "objc2-core-text?/CTRun",
+    "objc2-core-text?/CTStringAttributes",
+]
+browser = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
+
+[dependencies]
+unicode-segmentation = "1.13.2"
+harfrust = { version = "0.12", optional = true }
+swash = { version = "0.2.10", optional = true }
+unicode-bidi = { version = "0.3.18", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-fontdb = "0.23.0"
-sys-locale = "0.3"
+sys-locale = { version = "0.3", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", optional = true, features = ["Win32_Graphics_DirectWrite"] }
+windows-core = { version = "0.62.2", optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
+    "CFArray",
+    "CFBase",
+    "CFString",
+    "CFURL",
+] }
+objc2-core-text = { version = "0.3.2", optional = true, default-features = false, features = [
+    "CTFont",
+    "CTFontDescriptor",
+    "CTFontTraits",
+    "objc2-core-graphics",
+] }
+objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = [
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGImage",
+] }
+objc2 = { version = "0.6", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
+    "NSFont",
+    "NSFontDescriptor",
+    "objc2-core-foundation",
+] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, features = [
+    "UIFont",
+    "UIFontDescriptor",
+    "objc2-core-foundation",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+yeslogic-fontconfig-sys = { version = "6.0.1", optional = true, features = ["dlopen"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3", features = ["Window", "Navigator"] }
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "Window",
+    "Document",
+    "CssStyleDeclaration",
+    "HtmlCanvasElement",
+    "CanvasRenderingContext2d",
+    "ImageData",
+    "TextMetrics",
+] }

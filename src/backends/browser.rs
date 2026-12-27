@@ -16,6 +16,11 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 pub struct CanvasRasterizer {
     canvas: HtmlCanvasElement,
     ctx: CanvasRenderingContext2d,
+    last_font: String,
+    last_lang: String,
+    last_direction: &'static str,
+    baseline_initialized: bool,
+    cached_host_dir: Option<&'static str>,
 }
 
 impl std::fmt::Debug for CanvasRasterizer {
@@ -45,7 +50,15 @@ impl CanvasRasterizer {
             .dyn_into()
             .map_err(|e| browser_error(e.into()))?;
         let ctx = context(&canvas, frequent_readback)?;
-        Ok(Self { canvas, ctx })
+        Ok(Self {
+            canvas,
+            ctx,
+            last_font: String::new(),
+            last_lang: String::new(),
+            last_direction: "",
+            baseline_initialized: false,
+            cached_host_dir: None,
+        })
     }
 }
 
@@ -111,24 +124,39 @@ impl TextRasterizer for CanvasRasterizer {
     fn refresh(&mut self) -> Result<()> {
         self.canvas.set_width(0);
         self.canvas.set_height(0);
+        self.last_font.clear();
+        self.last_lang.clear();
+        self.last_direction = "";
+        self.baseline_initialized = false;
+        self.cached_host_dir = None;
         Ok(())
     }
 }
 
 impl CanvasRasterizer {
-    fn configure(&self, request: &TextRequest) -> Result<()> {
+    fn configure(&mut self, request: &TextRequest) -> Result<()> {
         let lang = request
             .query
             .locales
             .first()
             .map(|s| crate::query::normalize_bcp47_locale(s))
             .unwrap_or_default();
-        self.canvas.set_lang(&lang);
-        self.ctx.set_font(&css_font(request)?);
-        self.ctx.set_text_baseline("alphabetic");
-        self.ctx.set_text_align("left");
+        if self.last_lang != lang {
+            self.canvas.set_lang(&lang);
+            self.last_lang = lang;
+        }
+        let font = css_font(request)?;
+        if self.last_font != font {
+            self.ctx.set_font(&font);
+            self.last_font = font;
+        }
+        if !self.baseline_initialized {
+            self.ctx.set_text_baseline("alphabetic");
+            self.ctx.set_text_align("left");
+            self.baseline_initialized = true;
+        }
         let direction = match request.direction {
-            TextDirection::HostDefault => {
+            TextDirection::HostDefault => *self.cached_host_dir.get_or_insert_with(|| {
                 let rtl = web_sys::window()
                     .and_then(|w| {
                         let root = w.document()?.document_element()?;
@@ -143,12 +171,15 @@ impl CanvasRasterizer {
                 } else {
                     "ltr"
                 }
-            }
+            }),
             TextDirection::LeftToRight => "ltr",
             TextDirection::RightToLeft => "rtl",
         };
-        js_sys::Reflect::set(self.ctx.as_ref(), &"direction".into(), &direction.into())
-            .map_err(browser_error)?;
+        if self.last_direction != direction {
+            js_sys::Reflect::set(self.ctx.as_ref(), &"direction".into(), &direction.into())
+                .map_err(browser_error)?;
+            self.last_direction = direction;
+        }
         Ok(())
     }
 
@@ -177,6 +208,10 @@ impl CanvasRasterizer {
                 };
                 self.canvas.set_width(grow_w);
                 self.canvas.set_height(grow_h);
+                // Resizing an HTML5 canvas resets its 2D context state.
+                self.last_font.clear();
+                self.last_direction = "";
+                self.baseline_initialized = false;
                 self.configure(request)?;
             }
             self.ctx.set_global_alpha(request.color[3] as f64 / 255.0);

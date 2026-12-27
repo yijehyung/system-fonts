@@ -1,4 +1,4 @@
-use super::{font_ref, normalized_coords, VisualRun};
+use super::{evict_lru_quarter, font_ref, normalized_coords, VisualRun};
 use crate::{
     raster::{GlyphFormat, GlyphRequest, PositionedGlyph, RasterizedGlyph, ShapedGlyphLine},
     Error, FontFaceKey, LoadedFont, Result,
@@ -21,6 +21,7 @@ pub(super) struct GlyphFaceEntry {
     has_color: bool,
     ascent_px: f32,
     descent_px: f32,
+    last_used: u64,
 }
 
 pub(super) fn append(
@@ -29,6 +30,7 @@ pub(super) fn append(
     run: VisualRun<'_>,
     line: &mut ShapedGlyphLine,
     pen: &mut f64,
+    tick: u64,
 ) -> Result<()> {
     let VisualRun {
         face_key,
@@ -41,7 +43,8 @@ pub(super) fn append(
     line.missing_glyphs += report.missing_glyphs;
 
     let glyph_font_key = compute_glyph_face_key(face_key, face, size);
-    let (ascent, descent, has_color) = if let Some(entry) = cache.get(&glyph_font_key) {
+    let (ascent, descent, has_color) = if let Some(entry) = cache.get_mut(&glyph_font_key) {
+        entry.last_used = tick;
         (entry.ascent_px, entry.descent_px, entry.has_color)
     } else {
         let font = font_ref(face)?;
@@ -60,9 +63,7 @@ pub(super) fn append(
         } else {
             0.0
         };
-        if cache.len() >= 512 {
-            cache.clear();
-        }
+        evict_lru_quarter(cache, 512, |e| e.last_used);
         cache.insert(
             glyph_font_key,
             GlyphFaceEntry {
@@ -74,6 +75,7 @@ pub(super) fn append(
                 has_color,
                 ascent_px: a,
                 descent_px: d,
+                last_used: tick,
             },
         );
         (a, d, has_color)

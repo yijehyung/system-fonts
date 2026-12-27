@@ -16,8 +16,19 @@ system-fonts = "0.2"
 The default `resolver` feature supports Windows, macOS, iOS, Linux with
 Fontconfig, and Android apps on API 29 or later.
 
+## Platform support and minimum versions
+
+| Platform       | Minimum version                         | Backend / API                                                            | Features                               | Notes                                                                                                                                |
+| -------------- | --------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Windows**    | Windows 8.1 (Windows 10+ recommended)   | DirectWrite (`IDWriteFactory2` / `IDWriteFontFallback`) + HarfRust/Swash | `resolver`, `shaping`, `raster`        | `IDWriteFactory3` (Win10+) is used for custom generic fallback; `IDWriteFontFace5` (Win10 1703+) is optional for variable font axes. |
+| **macOS**      | macOS 10.11+ (11.0+ recommended)        | CoreText (`CTFont`, `CTLine`, `CTFontDrawGlyphs`)                        | `resolver`, `shaping`, `raster`        | Native CoreText shaping, kerning, ligatures, color emoji, and glyph-level rasterization.                                             |
+| **iOS**        | iOS 13.0+ (16.0+ recommended)           | CoreText + `UIFont`                                                      | `resolver`, `shaping`, `raster`        | Uses `CoreTextRasterizer` without opening system font files.                                                                         |
+| **Linux**      | Fontconfig 2.11+ (`libfontconfig.so.1`) | Fontconfig (`dlopen`) + HarfRust/Swash                                   | `resolver`, `shaping`, `raster`        | Loaded dynamically at runtime; requires `fontconfig` installed on the host.                                                          |
+| **Android**    | Android 10 (API 29)+                    | NDK `libandroid.so` (`AFontMatcher`) + HarfRust/Swash                    | `resolver`, `shaping`, `raster`        | Requires a Zygote-forked Android app process (`AFontMatcher` is unavailable in standalone CLI binaries).                             |
+| **Web (WASM)** | Chrome 87+, Firefox 74+, Safari 14+     | HTML5 Canvas 2D (`measureText` / `fillText`)                             | `browser` (`default-features = false`) | Requires a browser DOM document; does not expose font bytes or arbitrary OpenType feature tags.                                      |
+
 `FontQuery::new()` uses the device locale and enables system fallback.
-Each *run* describes a span of the original text and the font selected for it.
+Each _run_ describes a span of the original text and the font selected for it.
 Run ranges are available in UTF-8 bytes and UTF-16 code units.
 
 ```rust
@@ -41,11 +52,11 @@ fn main() -> system_fonts::Result<()> {
 
 ## Choose and load fonts
 
-| Goal | Query |
-|---|---|
-| Prefer Korean serif fonts | `FontQuery::new().locale("ko-KR").generic(system_fonts::GenericFamily::Serif)` |
-| Try specific families in order | `FontQuery::new().families(["Noto Sans KR", "Malgun Gothic"])` |
-| Omit spans the requested families cannot cover | Append `.no_system_fallback()` to the query. |
+| Goal                                           | Query                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| Prefer Korean serif fonts                      | `FontQuery::new().locale("ko-KR").generic(system_fonts::GenericFamily::Serif)` |
+| Try specific families in order                 | `FontQuery::new().families(["Noto Sans KR", "Malgun Gothic"])`                 |
+| Omit spans the requested families cannot cover | Append `.no_system_fallback()` to the query.                                   |
 
 Use `fonts.resolve_loaded(text, &query)?` to get font data with each run.
 For font collections, pass both `bytes` and `face_index` to your renderer.

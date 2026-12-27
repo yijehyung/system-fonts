@@ -1,7 +1,9 @@
-use super::{font_ref, normalized_coords, shape_runs, VisualRun};
+use super::{
+    font_ref, normalized_coords, shape_runs, CachedPrimaryFace, LoadedFaceEntry, VisualRun,
+};
 use crate::{
     raster::{InkBounds, RasterizedText, TextImage, TextMetrics, TextRequest},
-    Error, FontSource, LoadedFont, Result,
+    Error, FontFaceKey, FontQuery, FontSource, LoadedFont, Result,
 };
 use std::collections::HashMap;
 use swash::{
@@ -124,6 +126,9 @@ impl Line {
         source: &impl FontSource,
         ctx: &mut ScaleContext,
         req: &TextRequest,
+        loaded: &mut HashMap<FontFaceKey, LoadedFaceEntry>,
+        query_primary: &mut HashMap<FontQuery, CachedPrimaryFace>,
+        tick: u64,
     ) -> Result<Self> {
         let mut line = Self {
             request: req.clone(),
@@ -131,10 +136,9 @@ impl Line {
             runs: Vec::new(),
             metrics: TextMetrics::new(0., 0., 0.),
         };
-        let mut loaded = HashMap::new();
         let mut pen = 0.0f64;
 
-        shape_runs(source, req, &mut loaded, |visual| {
+        shape_runs(source, req, loaded, Some(query_primary), tick, |visual| {
             let VisualRun {
                 face,
                 size,

@@ -5,7 +5,7 @@ mod fallback;
 use std::{
     collections::VecDeque,
     ops::Range,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Mutex, OnceLock},
 };
 
 use crate::{
@@ -184,8 +184,47 @@ impl LoadedFont {
         )
     }
 
+    pub(crate) fn shaper_font(&self) -> Result<harfrust::Font> {
+        let base = cached_shaper_font(&self.bytes, self.face_index)?;
+        if self.variations.is_empty() {
+            Ok(base)
+        } else {
+            Ok(base
+                .instance_builder()
+                .variations(
+                    self.variations.iter().map(|coordinate| {
+                        (harfrust::Tag::new(coordinate.tag()), coordinate.value())
+                    }),
+                )
+                .build())
+        }
+    }
+
     pub(crate) fn shape_directed(
         &self,
+        text: &str,
+        pre_context: &str,
+        post_context: &str,
+        locale: Option<&str>,
+        features: &[harfrust::Feature],
+        direction: harfrust::Direction,
+    ) -> Result<ShapingReport> {
+        let font = self.shaper_font()?;
+        self.shape_directed_with_font(
+            &font,
+            text,
+            pre_context,
+            post_context,
+            locale,
+            features,
+            direction,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn shape_directed_with_font(
+        &self,
+        font: &harfrust::Font,
         text: &str,
         pre_context: &str,
         post_context: &str,
@@ -196,22 +235,8 @@ impl LoadedFont {
         if text.is_empty() {
             return Err(Error::EmptyInput);
         }
-        let font = harfrust::FontRef::from_index(&self.bytes, self.face_index)
-            .map_err(|error| Error::FontParse(format!("{error:?}")))?;
-        let data = cached_shaper_data(&self.bytes, self.face_index, &font);
-        let instance = (!self.variations.is_empty()).then(|| {
-            harfrust::ShaperInstance::from_variations(
-                &font,
-                self.variations
-                    .iter()
-                    .map(|coordinate| harfrust::Variation {
-                        tag: harfrust::Tag::new(coordinate.tag()),
-                        value: coordinate.value(),
-                    }),
-            )
-        });
-        let shaper = data.shaper(&font).instance(instance.as_ref()).build();
-        let mut buffer = harfrust::UnicodeBuffer::new();
+        let shaper_font = harfrust::ShaperFont::new(font);
+        let mut buffer = harfrust::Buffer::new();
         buffer.push_str(text);
         if !pre_context.is_empty() {
             buffer.set_pre_context(pre_context);
@@ -220,16 +245,21 @@ impl LoadedFont {
             buffer.set_post_context(post_context);
         }
         if let Some(language) = parse_shaping_locale(locale)? {
-            buffer.set_language(language);
+            buffer.set_language(Some(language));
         }
         buffer.set_flags(harfrust::BufferFlags::REMOVE_DEFAULT_IGNORABLES);
         buffer.set_direction(direction);
         buffer.guess_segment_properties();
-        let output = shaper.shape(buffer, harfrust::ShapeOptions::default().features(features));
-        let glyphs: Vec<_> = output
+        harfrust::shape(
+            &shaper_font,
+            &mut buffer,
+            harfrust::ShapeOptions::default().features(features),
+        )
+        .map_err(|error| Error::FontParse(format!("{error:?}")))?;
+        let glyphs: Vec<_> = buffer
             .glyph_infos()
             .iter()
-            .zip(output.glyph_positions())
+            .zip(buffer.glyph_positions())
             .map(|(info, position)| ShapedGlyph {
                 glyph_id: info.glyph_id,
                 cluster: info.cluster,
@@ -242,7 +272,7 @@ impl LoadedFont {
         Ok(ShapingReport {
             missing_glyphs: glyphs.iter().filter(|glyph| glyph.glyph_id == 0).count(),
             glyphs,
-            units_per_em: shaper.units_per_em(),
+            units_per_em: i32::from(font.units_per_em()),
         })
     }
 }
@@ -302,7 +332,7 @@ impl SystemFonts {
         fallback::shape(self, full_text, range, query, options)
     }
 }
-type ShaperCacheEntry = (FontBytes, u32, Arc<harfrust::ShaperData>);
+type ShaperCacheEntry = (FontBytes, u32, harfrust::Font);
 
 pub(crate) fn clear_shaper_cache() {
     if let Ok(mut cache) = shaper_cache().lock() {
@@ -315,11 +345,7 @@ fn shaper_cache() -> &'static Mutex<VecDeque<ShaperCacheEntry>> {
     CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-fn cached_shaper_data(
-    bytes: &FontBytes,
-    face_index: u32,
-    font: &harfrust::FontRef<'_>,
-) -> Arc<harfrust::ShaperData> {
+fn cached_shaper_font(bytes: &FontBytes, face_index: u32) -> Result<harfrust::Font> {
     const MAX_SHAPER_FACES: usize = 64;
     if let Ok(mut cache) = shaper_cache().lock() {
         if let Some(pos) = cache
@@ -327,19 +353,20 @@ fn cached_shaper_data(
             .position(|(b, idx, _)| *idx == face_index && b.same_storage(bytes))
         {
             let entry = cache.remove(pos).unwrap();
-            let data = Arc::clone(&entry.2);
+            let font = entry.2.clone();
             cache.push_back(entry);
-            return data;
+            return Ok(font);
         }
     }
-    let data = Arc::new(harfrust::ShaperData::new(font));
+    let font = harfrust::Font::new(bytes.shared(), face_index)
+        .ok_or_else(|| Error::FontParse(format!("invalid font face index {face_index}")))?;
     if let Ok(mut cache) = shaper_cache().lock() {
         if cache.len() >= MAX_SHAPER_FACES {
             cache.pop_front();
         }
-        cache.push_back((bytes.clone(), face_index, Arc::clone(&data)));
+        cache.push_back((bytes.clone(), face_index, font.clone()));
     }
-    data
+    Ok(font)
 }
 
 fn parse_shaping_locale(locale: Option<&str>) -> Result<Option<harfrust::Language>> {

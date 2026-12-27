@@ -1,6 +1,6 @@
 [package]
 name = "system-fonts"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -47,8 +47,8 @@ raster = [
 browser = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 
 [dependencies]
-unicode-segmentation = "1.13.2"
-harfrust = { version = "0.12", optional = true }
+unicode-segmentation = "1.14"
+harfrust = { version = "0.16", optional = true }
 swash = { version = "0.2.10", optional = true }
 unicode-bidi = { version = "0.3.18", optional = true }
 
@@ -56,8 +56,10 @@ unicode-bidi = { version = "0.3.18", optional = true }
 sys-locale = { version = "0.3", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", optional = true, features = ["Win32_Graphics_DirectWrite"] }
-windows-core = { version = "0.62.2", optional = true }
+windows = { version = "0.101.0", optional = true, features = [
+    "Win32_Graphics_DirectWrite",
+] }
+windows-core = { version = "0.101.0", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
@@ -95,7 +97,9 @@ objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, f
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-yeslogic-fontconfig-sys = { version = "6.0.1", optional = true, features = ["dlopen"] }
+yeslogic-fontconfig-sys = { version = "6.0.2", optional = true, features = [
+    "dlopen",
+] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 libc = { version = "0.2", optional = true }
